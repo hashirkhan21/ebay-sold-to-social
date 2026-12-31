@@ -1,0 +1,265 @@
+{
+  "name": "1 - Import eBay sales",
+  "flow": [
+    {
+      "id": 1,
+      "module": "http:ActionSendDataOAuth2",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "url": "https://api.ebay.com/sell/fulfillment/v1/order",
+        "method": "get",
+        "qs": [
+          {
+            "name": "filter",
+            "value": "creationdate:[{{formatDate(addDays(now; -2); \"YYYY-MM-DDTHH:mm:ss.SSS[Z]\"; \"UTC\")}}..]"
+          },
+          {
+            "name": "limit",
+            "value": "200"
+          },
+          {
+            "name": "offset",
+            "value": "0"
+          }
+        ],
+        "parseResponse": true
+      },
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0,
+          "name": "eBay getOrders"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "module": "builtin:BasicFeeder",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "array": "{{1.data.orders}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0,
+          "name": "Each order"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "module": "builtin:BasicFeeder",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "array": "{{2.lineItems}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 600,
+          "y": 0,
+          "name": "Each sold item"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "module": "util:SetVariable2",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "name": "status",
+        "scope": "roundtrip",
+        "value": "{{if(2.cancelStatus.cancelState = \"CANCELED\"; \"cancelled\"; if(2.cancelStatus.cancelState = \"IN_PROGRESS\"; \"pending_cancel\"; if(2.orderPaymentStatus = \"FULLY_REFUNDED\"; \"refunded\"; \"ok\")))}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 900,
+          "y": 0,
+          "name": "Status"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "module": "google-sheets:filterRows",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "sheetId": "Items",
+        "filter": [
+          [
+            {
+              "a": "J",
+              "o": "text:equal",
+              "b": "{{3.lineItemId}}"
+            }
+          ]
+        ],
+        "limit": "1"
+      },
+      "metadata": {
+        "designer": {
+          "x": 1200,
+          "y": 0,
+          "name": "Find row by line item"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "module": "builtin:BasicRouter",
+      "version": 1,
+      "parameters": {},
+      "mapper": {},
+      "metadata": {
+        "designer": {
+          "x": 1500,
+          "y": 0,
+          "name": "New or changed"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "module": "http:ActionSendData",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "url": "https://api.ebay.com/ws/api.dll",
+        "method": "post",
+        "headers": [
+          {
+            "name": "X-EBAY-API-CALL-NAME",
+            "value": "GetItem"
+          },
+          {
+            "name": "X-EBAY-API-SITEID",
+            "value": "0"
+          },
+          {
+            "name": "X-EBAY-API-COMPATIBILITY-LEVEL",
+            "value": "1193"
+          }
+        ],
+        "bodyType": "raw",
+        "contentType": "text/xml",
+        "data": "<GetItemRequest xmlns=\"urn:ebay:apis:eBLBaseComponents\"><ItemID>{{3.legacyItemId}}</ItemID><DetailLevel>ReturnAll</DetailLevel></GetItemRequest>"
+      },
+      "metadata": {
+        "designer": {
+          "x": 1800,
+          "y": 0,
+          "name": "Trading GetItem (photo, description)"
+        }
+      },
+      "filter": {
+        "name": "new and ok",
+        "conditions": [
+          [
+            {
+              "a": "{{5.__IMTLENGTH__}}",
+              "o": "number:equal",
+              "b": "0"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "module": "cloudinary:uploadResource",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "file": "{{7.data.Item.PictureDetails.PictureURL}}",
+        "publicId": "ebay/{{3.legacyItemId}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 2100,
+          "y": 0,
+          "name": "Upload photo"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "module": "google-sheets:addRow",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "sheetId": "Items",
+        "values": {
+          "0": "FALSE",
+          "1": "{{4.status}}",
+          "2": "{{3.title}}",
+          "3": "{{3.lineItemCost.value}}",
+          "4": "{{3.lineItemCost.currency}}",
+          "5": "{{formatDate(2.creationDate; \"YYYY-MM-DD\")}}",
+          "6": "{{7.data.Item.PictureDetails.PictureURL}}",
+          "8": "{{2.orderId}}",
+          "9": "{{3.lineItemId}}",
+          "10": "{{3.legacyItemId}}"
+        }
+      },
+      "metadata": {
+        "designer": {
+          "x": 2400,
+          "y": 0,
+          "name": "Add row (publish unticked)"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "module": "google-sheets:updateRow",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "sheetId": "Items",
+        "rowNumber": "{{5.__ROW_NUMBER__}}",
+        "values": {
+          "0": "{{if(4.status = \"ok\"; 5.`0`; \"FALSE\")}}",
+          "1": "{{4.status}}"
+        }
+      },
+      "metadata": {
+        "designer": {
+          "x": 1800,
+          "y": 0,
+          "name": "Update status, untick if not ok"
+        }
+      },
+      "filter": {
+        "name": "found and status changed",
+        "conditions": [
+          [
+            {
+              "a": "{{5.`1`}}",
+              "o": "text:notequal",
+              "b": "{{4.status}}"
+            }
+          ]
+        ]
+      }
+    }
+  ],
+  "metadata": {
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "sequential": true
+    },
+    "designer": {
+      "orphans": []
+    },
+    "_note": "Hand-written starting point, not import-tested. See docs/make-scenarios.md.",
+    "_schedule": "daily 06:00 (first run: change -2 days to -90)"
+  }
+}

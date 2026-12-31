@@ -1,0 +1,224 @@
+{
+  "name": "3 - Publish every 2 hours",
+  "flow": [
+    {
+      "id": 1,
+      "module": "google-sheets:getRange",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "sheetId": "Settings",
+        "range": "A2:B20"
+      },
+      "metadata": {
+        "designer": {
+          "x": 0,
+          "y": 0,
+          "name": "Settings"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "module": "google-sheets:filterRows",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "sheetId": "Items",
+        "filter": [
+          [
+            {
+              "a": "A",
+              "o": "text:equal",
+              "b": "TRUE"
+            },
+            {
+              "a": "B",
+              "o": "text:equal",
+              "b": "ok"
+            },
+            {
+              "a": "M",
+              "o": "exist"
+            },
+            {
+              "a": "O",
+              "o": "notexist"
+            }
+          ]
+        ],
+        "sortOrder": "asc",
+        "orderBy": "F",
+        "limit": "1"
+      },
+      "metadata": {
+        "designer": {
+          "x": 300,
+          "y": 0,
+          "name": "Next ticked item"
+        }
+      },
+      "filter": {
+        "name": "not paused",
+        "conditions": [
+          [
+            {
+              "a": "{{get(map(1.values; \"2\"; \"1\"; \"paused\"); 1)}}",
+              "o": "text:notequal:ci",
+              "b": "TRUE"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "module": "google-sheets:filterRows",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "sheetId": "PostLog",
+        "filter": [
+          [
+            {
+              "a": "A",
+              "o": "text:equal",
+              "b": "{{2.`9`}}"
+            }
+          ]
+        ]
+      },
+      "metadata": {
+        "designer": {
+          "x": 600,
+          "y": 0,
+          "name": "Already posted networks"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "module": "builtin:BasicFeeder",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "array": "{{split(get(map(1.values; \"2\"; \"1\"; \"networks\"); 1); \",\")}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 900,
+          "y": 0,
+          "name": "Each network"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "module": "http:ActionSendData",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "url": "https://uploads.buffer.com/uploads/url",
+        "method": "post",
+        "bodyType": "raw",
+        "contentType": "application/json",
+        "data": "{\"url\": \"{{2.`11`}}\"}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 1200,
+          "y": 0,
+          "name": "Buffer upload intro"
+        }
+      },
+      "filter": {
+        "name": "not yet posted",
+        "conditions": [
+          [
+            {
+              "a": "{{map(3.array; \"`1`\")}}",
+              "o": "array:notcontain",
+              "b": "{{4.value}}"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "module": "http:ActionSendData",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "url": "https://uploads.buffer.com/uploads/url",
+        "method": "post",
+        "bodyType": "raw",
+        "contentType": "application/json",
+        "data": "{\"url\": \"{{2.`12`}}\"}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 1500,
+          "y": 0,
+          "name": "Buffer upload reveal"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "module": "http:ActionSendData",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "url": "https://api.buffer.com",
+        "method": "post",
+        "bodyType": "raw",
+        "contentType": "application/json",
+        "data": "{\"query\":\"mutation($input: CreatePostInput!){ createPost(input: $input){ ... on PostActionSuccess { post { id } } ... on MutationError { message } } }\",\"variables\":{\"input\":{\"channelId\":\"{{channel_for(4.value)}}\",\"text\":\"{{caption_for(2.`13`; 4.value)}}\",\"schedulingType\":\"automatic\",\"mode\":\"addToQueue\",\"assets\":[{\"image\":{\"id\":\"{{5.data.id}}\"}},{\"image\":{\"id\":\"{{6.data.id}}\"}}]}}}"
+      },
+      "metadata": {
+        "designer": {
+          "x": 1800,
+          "y": 0,
+          "name": "Buffer createPost"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "module": "google-sheets:addRow",
+      "version": 1,
+      "parameters": {},
+      "mapper": {
+        "sheetId": "PostLog",
+        "values": {
+          "0": "{{2.`9`}}",
+          "1": "{{4.value}}",
+          "2": "{{7.data.data.createPost.post.id}}",
+          "3": "{{now}}"
+        }
+      },
+      "metadata": {
+        "designer": {
+          "x": 2100,
+          "y": 0,
+          "name": "PostLog row"
+        }
+      }
+    }
+  ],
+  "metadata": {
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true,
+      "sequential": true
+    },
+    "designer": {
+      "orphans": []
+    },
+    "_note": "Hand-written starting point, not import-tested. See docs/make-scenarios.md.",
+    "_schedule": "every 2 hours, 08:00-22:00"
+  }
+}

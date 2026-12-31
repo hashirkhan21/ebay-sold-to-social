@@ -1,0 +1,10 @@
+key,value
+paused,FALSE
+interval_hours,2
+networks,"facebook,instagram,threads,tiktok"
+post_from_hour,8
+post_until_hour,22
+timezone,America/New_York
+brand_name,Northside Resale
+brand_handle,@northsideresale
+brand_tags,#ebayfinds #reseller #soldonebay #thrifting
